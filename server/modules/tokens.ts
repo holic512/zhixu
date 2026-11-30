@@ -2,7 +2,7 @@
  * @file tokens.ts
  * @project ocs-answer-hub
  * @module modules
- * @description 凭证 CRUD 与 OCS 配置 HTTP 边界。
+ * @description 凭证 CRUD、接入地址与 OCS 配置的 HTTP 边界。
  * @logic 校验表单后绑定本人或管理归属，调用凭证服务。
  * @dependencies fastify, zod, TokensService
  * @index_tags tokens, routes, ownership

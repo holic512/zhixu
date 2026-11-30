@@ -3,7 +3,7 @@
  * @project ocs-answer-hub
  * @module repositories
  * @description 调用凭证及历史标识持久化。
- * @logic 按归属分页和写入，删除前保存历史名称快照。
+ * @logic 按归属分页和写入，为查题发现提供凭证与账号状态；删除前保存历史名称快照。
  * @dependencies pg
  * @index_tags tokens, repository
  * @author holic512
@@ -31,4 +31,7 @@ export class TokensRepository {
   await this.db.query('DELETE FROM api_tokens WHERE id=$1',[id]);return true;
  }
  async valid(hash:string){return Boolean((await this.db.query('SELECT id FROM api_tokens WHERE hash=$1 AND NOT revoked AND (expires_at IS NULL OR expires_at>now())',[hash])).rowCount);}
+ async queryCredential(hash:string){
+  return (await this.db.query<{id:string;disabled:boolean;must_change:boolean;deleted_at:Date|null}>(`SELECT t.id,u.disabled,u.must_change,u.deleted_at FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.hash=$1 AND NOT t.revoked AND (t.expires_at IS NULL OR t.expires_at>now())`,[hash])).rows[0];
+ }
 }

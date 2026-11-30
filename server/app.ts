@@ -2,7 +2,7 @@
  * @file app.ts
  * @project ocs-answer-hub
  * @module 应用装配
- * @description 迁移、共享基础设施、业务模块和关闭生命周期。
+ * @description 迁移、共享基础设施、业务模块（含 MCP 查题）和关闭生命周期。
  * @logic 启动迁移后装配认证、管理、查询与运维，HTTP 入口不承载业务 SQL。
  * @dependencies fastify, pg, modules, engine, jobs, semantic
  * @index_tags bootstrap, modules, lifecycle
@@ -33,6 +33,7 @@ import {registerQuestions} from './modules/questions.js';
 import {registerAi} from './modules/ai.js';
 import {registerSettings} from './modules/settings.js';
 import {registerQueries} from './modules/queries.js';
+import {registerMcp} from './modules/mcp.js';
 import {registerOperations} from './modules/operations.js';
 export {ocsConfig} from './modules/tokens.js';
 const systemVersion:string=JSON.parse(readFileSync(new URL(import.meta.url.includes('/dist/server/')?'../../package.json':'../package.json',import.meta.url),'utf8')).version;
@@ -50,6 +51,7 @@ export async function buildApp(config:AppConfig){
  registerAuth(app,pool,config.origin);
  registerSettings(app,pool);registerUsers(app,pool);registerTokens(app,pool,config.origin);registerQuestions(app,pool);registerAi(app,pool,key,transport);
  registerQueries(app,pool,engine);registerQueryHistory(app,pool);registerOperations(app,pool,semantic);
+ registerMcp(app,pool,engine,config.origin,systemVersion);
  app.get('/api/health',async()=>{await pool.query('SELECT 1');return {ok:true,service:'ocs-answer-hub',version:systemVersion};});
  if(config.staticDir){app.get('/',async(_req,reply)=>reply.type('text/html').sendFile('index.html'));await app.register(serveStatic,{root:config.staticDir,index:false});app.setNotFoundHandler((req,reply)=>req.url.startsWith('/api/')?reply.code(404).send({error:'接口不存在'}):reply.type('text/html').sendFile('index.html'));}
  if(config.worker!==false&&!config.test)worker.start();

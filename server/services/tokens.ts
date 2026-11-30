@@ -2,13 +2,14 @@
  * @file tokens.ts
  * @project ocs-answer-hub
  * @module services
- * @description 凭证归属、限额与 OCS 配置业务。
+ * @description 凭证归属、限额与 OCS、MCP 接入信息。
  * @logic 普通用户受系统额度上限约束，删除和历史标识同事务提交。
- * @dependencies TokensRepository, settings, security, core
- * @index_tags tokens, service, ocs
+ * @dependencies TokensRepository, settings, security, core, shared/contracts
+ * @index_tags tokens, service, ocs, mcp
  * @author holic512
  */
 import type pg from 'pg';
+import {MCP_PATH} from '../../shared/contracts.js';
 import {fail,transaction} from '../core.js';
 import {randomToken,digest} from '../security.js';
 import {TokensRepository,type TokenInput} from '../repositories/tokens.js';
@@ -23,7 +24,7 @@ export class TokensService {
   const limits=await this.limits(data,admin),repo=new TokensRepository(this.pool);
   if(!await repo.ownerAvailable(userId))throw fail('用户不存在或已禁用');
   const token=`zhixu_${randomToken()}`,row=await repo.create({...data,...limits},userId,digest(token),token.slice(0,13));
-  return {...row,token,config:ocsConfig(this.origin,token)};
+  return {...row,token,config:ocsConfig(this.origin,token),mcpUrl:`${this.origin}${MCP_PATH}`};
  }
  async update(id:string,data:TokenInput,admin:boolean,owner?:number){const limits=await this.limits(data,admin);if(!await new TokensRepository(this.pool).update(id,{...data,...limits},owner))throw fail('凭证不存在',404);}
  async revoke(id:string,owner?:number){if(!await new TokensRepository(this.pool).revoke(id,owner))throw fail('凭证不存在',404);}

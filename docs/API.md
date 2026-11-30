@@ -30,13 +30,47 @@
 | `GET /api/workspace/recent` | 最近 20 次查询 `{items}` |
 | `GET /api/workspace/query-events` | 本人查询列表、失败分组；详情 `/:id`，失败导出 `/export` |
 
-创建凭证返回 `{id,token,config}`，完整 `token` 只返回一次。限额按凭证，积分按账号；受理与结算规则见[配置](CONFIGURATION.md#账号积分与凭证)。题型为 `single`、`multiple`、`judgement`、`completion`，查询还兼容 `unknown`。
+创建凭证返回 `{id,token,config,mcpUrl}`，完整 `token` 只返回一次。`config` 是原有 OCS 配置，`mcpUrl` 是按 `APP_ORIGIN` 生成的完整 MCP 地址。限额按凭证，积分按账号；受理与结算规则见[配置](CONFIGURATION.md#账号积分与凭证)。题型为 `single`、`multiple`、`judgement`、`completion`，查询还兼容 `unknown`。
 
 积分流水项为 `{id,amount,balance,reason,actor_id,actor_name,event_id,created_at}`。`amount` 带正负号，`balance` 为该笔之后余额；没有 `kind` 字段。查询成功 `code=1`，`answer` 为规范化字符串；未获得答案 `code=0`，包含 `message`、`attempts` 等诊断。积分不足 HTTP `402`，限额／繁忙 HTTP `429`，HTTP 成功本身不代表命中。
 
 ## OCS
 
 `POST /api/ocs/query` 使用 `Authorization: Bearer 凭证`，兼容 JSON `token`。题目字段和响应结构沿用查询协议，不需要网页会话或 CSRF。生成的 wrapper 已包含认证及结果映射，不含 AI 密钥。管理员可用 `POST /api/admin/ocs-config {token}` 为已有有效明文凭证重新生成 `{config}`；服务端不能从哈希找回明文。
+
+## MCP
+
+地址为 `<APP_ORIGIN>/api/mcp`，使用无状态 Streamable HTTP。所有 MCP 请求必须携带 `Authorization: Bearer <调用密钥>`，不接受 Cookie、URL 参数或请求体中的密钥。无效、已过期或已撤销的凭证返回 HTTP `401`；账号不可用或请求来源不符时返回 `403`。已保存明文的现有凭证可以直接使用，不必重新创建。
+
+在「调用凭证」创建凭证后，可复制以下客户端配置。将地址替换为你的部署地址，并让客户端进程从环境变量 `ZHIXU_MCP_TOKEN` 读取调用密钥；请勿在配置文件中写入真实密钥。
+
+**Codex**：将下列配置追加到 `config.toml`。
+
+```toml
+[mcp_servers.zhixu]
+url = "https://zhixu.example.com/api/mcp"
+bearer_token_env_var = "ZHIXU_MCP_TOKEN"
+```
+
+**Claude Code**：将 `zhixu` 条目合并到项目 `.mcp.json` 的 `mcpServers`。
+
+```json
+{
+  "mcpServers": {
+    "zhixu": {
+      "type": "http",
+      "url": "https://zhixu.example.com/api/mcp",
+      "headers": { "Authorization": "Bearer ${ZHIXU_MCP_TOKEN}" }
+    }
+  }
+}
+```
+
+工具名为 `query_question`。只有 `title` 必填；可选 `options`（字符串或字符串数组）、`type`（默认 `unknown`）、`course`、`images`（URL 字符串或 `{url}` 对象的数组）、`suggestion_title` 和 `suggestion_options`，与现有查题接口一致。例如：`{"title":"质数是怎样定义的？","type":"completion"}`。
+
+查题先检索本地题库，未命中时按现有设置调用 AI。工具结果包含 `code`（`1` 命中、`0` 未命中）、`question`、`answer`、`source`、`eventId`，未命中时可含 `message`；结果同时提供结构化和文本格式。与网页和 OCS 共用凭证限额、账号积分和查询记录：受理计入调用次数，获得答案扣 1 积分，未命中不扣积分。连接与列出工具不计入查题次数，不冻结或扣除积分，也不会新增查题记录。限额或积分不足会返回 MCP 工具错误（`isError: true`），而不是未命中。
+
+公开部署请使用 HTTPS。反向代理应保留与 `APP_ORIGIN` 一致的原始 `Host`（含非默认端口），透传 `Authorization` 和 MCP 协议头（包含 `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name`）；如请求带 `Origin`，它须与 `APP_ORIGIN` 一致。对 `/api/mcp` 关闭响应缓冲以透传 SSE，并留足读取超时以等待 AI 查题。
 
 ## 管理
 

@@ -10,6 +10,7 @@
  */
 import type {FastifyInstance} from 'fastify';
 import {z} from 'zod';
+import {MCP_PATH} from '../../shared/contracts.js';
 import {logEvent,logError,runWithLogContext,rememberLogSecrets} from '../logging.js';
 export function registerHttp(app:FastifyInstance){
  app.addHook('onRequest',(req,reply,done)=>{reply.header('X-Request-ID',req.id);runWithLogContext({requestId:req.id,method:req.method,route:req.routeOptions.url??req.url.split('?')[0],secrets:[]},()=>{rememberLogSecrets({authorization:req.headers.authorization,cookie:req.headers.cookie});done();});});
@@ -18,7 +19,7 @@ export function registerHttp(app:FastifyInstance){
   if(!req.url.startsWith('/api/')||req.routeOptions.url==='/api/health')return;
   const fields={requestId:req.id,method:req.method,route:req.routeOptions.url??req.url.split('?')[0],actor:req.actor?.username,statusCode:reply.statusCode,durationMs:Math.round(reply.elapsedTime)};
   logEvent('http.request.completed',fields,reply.statusCode>=500?'error':reply.statusCode>=400?'warn':'info');
-  if(reply.statusCode<300&&!['GET','HEAD','OPTIONS'].includes(req.method)&&!req.url.endsWith('/query')&&!req.url.endsWith('/test')){
+  if(reply.statusCode<300&&req.routeOptions.url!==MCP_PATH&&!['GET','HEAD','OPTIONS'].includes(req.method)&&!req.url.endsWith('/query')&&!req.url.endsWith('/test')){
    const route=req.routeOptions.url??'',body=req.body;
    const input=route.includes('/password')||route.includes('/ocs-config')||route.includes('/login')||route.includes('/register')||route.includes('/setup')?undefined:route==='/api/admin/import'?{count:(body as {items?:unknown[]})?.items?.length}:body;
    logEvent('admin.action',{...fields,resource:req.params,input});
