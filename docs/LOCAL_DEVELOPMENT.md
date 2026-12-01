@@ -2,12 +2,12 @@
 
 ## 环境和启动
 
-需要 Node.js 24、npm、PostgreSQL 17；数据库必须提供 `vector` 和 `pg_trgm` 扩展。本仓库 `compose.dev.yaml` 使用 `pgvector/pgvector:0.8.2-pg17`；使用其它镜像时需确认包含 pgvector，普通 `postgres` 镜像通常不提供该扩展二进制。不要为安装扩展删除已有数据库卷。
+需要 Node.js 24、npm 和 PostgreSQL 17（含 `pg_trgm`）。`compose.dev.yaml` 使用 `postgres:17-bookworm`。已有向量功能的数据库先在原服务上升级，见[旧库升级](DATABASE_AND_VERSIONING.md#已安装向量功能的旧库)。不要删除已有数据库卷。
 
 ```sh
 npm ci
 node scripts/setup-local.mjs
-# 启动包含 pgvector 的隔离开发数据库
+# 启动隔离的本地 PostgreSQL
 # 使用已有开发数据库时跳过本行，填写 .env 五项数据库字段
 docker compose -f compose.dev.yaml up -d --wait
 npm run dev
@@ -22,21 +22,10 @@ npm run dev
 使用现有数据库时，由数据库管理员在开发库执行：
 
 ```sql
-CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 ```
 
 授予开发角色必要迁移权限，填写 `.env` 的 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASSWORD`。本地数据库超级用户只适用于隔离开发，生产使用项目专用账号。迁移、备份和版本规则见[数据库说明](DATABASE_AND_VERSIONING.md)。
-
-## 可选本地模型
-
-普通本地／AI 查题不要求安装向量模型。RAG、课程种子生成和向量维护需要固定 BGE-small-zh-v1.5 INT8：
-
-```sh
-node scripts/install-embedding.mjs /absolute/path/models/bge-small-zh-v1.5
-```
-
-设置 `LOCAL_EMBEDDING_PATH` 为该绝对目录，重启，再到向量索引页面检查。默认计划会自动回填，也可手动执行；向量未完整覆盖期间 RAG 暂关闭，生成任务不能绕过去重。详见[运维](MULTIUSER_UPGRADE.md)。
 
 ## 验证与测试安全
 
@@ -53,19 +42,19 @@ python3 -B -m unittest discover -s tests -p test_deploy.py
 
 ## AI 诊断
 
-在 AI 配置表单测试地址、协议、模型、输出预算和输出模式。测试直接请求 AI，不写题库／正式查询、不扣本系统积分或凭证次数，但可能产生供应商费用。失败反馈保留请求编号与阶段，结合 `logs/app.log` 查找 HTTP 异常；正式查询的回退、JSON／选项错误及 RAG 原因在查询记录查看。具体见[日志与追溯](LOGGING.md)。
+在 AI 配置表单测试地址、协议、模型、输出预算和输出模式。测试直接请求 AI，不写题库／正式查询、不扣本系统积分或凭证次数，但可能产生供应商费用。失败反馈保留请求编号与阶段，结合 `logs/app.log` 查找 HTTP 异常；正式查询的回退、题库参考检索和 JSON／选项错误在查询记录查看。具体见[日志与追溯](LOGGING.md)。
 
 ## 目录与分层
 
 | 路径 | 内容 |
 | --- | --- |
 | `server/app.ts`、`server/modules/` | 应用装配与认证、用户、凭证、题库、AI、系统设置、查询、运维接口 |
-| `server/accounts.ts`、`engine.ts`、`jobs.ts`、`semantic.ts` | 积分／受理、查询编排、持久任务、本地向量与 RAG |
+| `server/accounts.ts`、`engine.ts`、`jobs.ts`、`question-references.ts` | 积分／受理、查询编排、持久任务、关键词参考检索 |
 | `server/ai/`、`providers.ts`、`ai-output.ts` | 提示词／输出契约、AI 协议请求与最终回答提取 |
 | `shared/` | 前后端公共契约 |
 | `web/` | React 桌面界面，shadcn/Radix、Tailwind、RHF+Zod、TanStack 表格 |
 | `prisma/` | 当前模型、固定旧基线、增量迁移 |
-| `tests/`、`scripts/` | 测试、本地配置、模型安装和验收工具 |
+| `tests/`、`scripts/` | 测试、本地配置和验收工具 |
 | `examples/providers/` | 无密钥 AI 配置参考，页面使用表单 |
 | `deploy/` | 部署模板与运维脚本 |
 | `.env`、`state/`、`storage/`、`logs/`、`artifacts/` | 私密／生成文件，不入 Git |

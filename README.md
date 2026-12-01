@@ -1,8 +1,8 @@
 # 知序 · OCS Answer Hub
 
-面向桌面浏览器的单系统题库与学习工作台，兼容 OCS 网课助手与 MCP 客户端。查询按本地精确、安全模糊、AI 顺序执行，支持个人凭证、积分记账、管理员管理及独立运维。
+面向桌面浏览器的单系统题库与学习工作台，兼容 OCS 网课助手与 MCP 客户端。查询按本地精确、安全模糊、AI 顺序执行，支持个人凭证、积分记账、管理员管理及独立运维。仅在本地未命中且启用 AI 时按题干关键词检索相关题库资料，最多提供三道参考；没有可用参考时 AI 独立作答。
 
-技术栈：**Node.js 24 · TypeScript · Fastify · React / Vite · shadcn/Radix · PostgreSQL 17 + pgvector · Prisma**。服务器推荐使用 Docker 镜像安装，无需安装 Node.js。
+技术栈：**Node.js 24 · TypeScript · Fastify · React / Vite · shadcn/Radix · PostgreSQL 17 · Prisma**。服务器推荐使用 Docker 镜像安装，无需安装 Node.js。
 
 ## 首次初始化（部署后第一步）
 
@@ -22,7 +22,7 @@
 - 用户注册、个人凭证增删改查、撤销及 OCS、MCP 配置；凭证各自设置每日次数、RPM 和到期时间。
 - 成功返回本地或 AI 答案扣 1 积分，未命中／异常释放冻结；积分流水可追溯。注册默认赠 20 分。
 - 管理员独立管理用户、积分、凭证、AI 表单和系统设置；普通用户只查看本人工作区与记录。
-- 课程种子生成只新增题目；向量增量维护支持自动计划和手动唤醒，执行记录独立展示。
+- 课程种子生成只新增题目；生成任务支持自动计划和手动唤醒，执行记录独立展示。
 - 桌面侧栏分组、深浅主题及局部反馈；运行配置外置、日志轮转、启动自动增量迁移。
 - AI 输出结构与去重检查不能证明内容正确，管理员可编辑答案并保留版本。
 
@@ -30,7 +30,7 @@
 
 ### 1. 准备环境
 
-需要 Linux、Python 3.8+、Docker Engine、Docker Compose 插件，以及可访问、已安装 pgvector 的 PostgreSQL 17 数据库。运维脚本仅使用 Python 标准库，无需 pip 依赖。以下示例使用有 Docker 权限且可读写 `/data` 的账号执行。
+需要 Linux、Python 3.8+、Docker Engine、Docker Compose 插件，以及可访问的 PostgreSQL 17 数据库。运维脚本仅使用 Python 标准库，无需 pip 依赖。以下示例使用有 Docker 权限且可读写 `/data` 的账号执行。
 
 Docker 安装按发行版选择[官方安装教程](https://docs.docker.com/engine/install/)，并安装 [Compose 插件](https://docs.docker.com/compose/install/linux/)。安装后检查：
 
@@ -51,11 +51,10 @@ CREATE ROLE answer_hub LOGIN;
 \password answer_hub
 CREATE DATABASE answer_hub OWNER answer_hub;
 \connect answer_hub
-CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 ```
 
-数据库服务器必须先安装 pgvector 二进制；普通 PostgreSQL 镜像不一定包含它。`vector` 和 `pg_trgm` 扩展需由有权限的数据库管理员准备，应用账号需具备迁移所需建表、改表权限。缺少扩展会阻止相关迁移和启动。
+数据库需要 `pg_trgm` 扩展。应用账号需具备迁移所需建表、改表权限；无法创建扩展时由数据库管理员预先创建。
 
 Compose 使用名为 `databases` 的外部网络。如果数据库已在其他自定义网络内，安装时直接使用实际网络名。如果需要新网络，可执行：
 
@@ -173,7 +172,7 @@ python3 deploy.py update --dir /data/ocs-answer-hub --image ghcr.io/holic512/ocs
 
 首次安装或更新可使用 `--bind`、`--port` 调整宿主机监听参数；离线导入镜像后可加 `--no-pull`。完整参数见 [Python 运维说明](deploy/README.md)。
 
-本轮升级含表改名、字段删除及非 AI 配置移除。先停止所有应用实例和 worker，备份完整 PostgreSQL、原 `storage/master.key`、配置及部署参数，**先在独立恢复副本验证目标版本**，再升级正式服务。旧账号一次获赠 20 分；旧向量标记过期后自动增量重建，期间 RAG 暂失效，精确／安全模糊和普通 AI 查询继续可用。迁移失败不自动回滚；仅换回旧镜像不能恢复已删除字段。完整步骤见[迁移与恢复](docs/DATABASE_AND_VERSIONING.md#升级备份与恢复)。
+本轮升级含表改名、字段删除及非 AI 配置移除。先停止所有应用实例和 worker，备份完整 PostgreSQL、原 `storage/master.key`、配置及部署参数，**先在独立恢复副本验证目标版本**，再升级正式服务。旧账号一次获赠 20 分；已经安装过向量功能的库会清理旧索引，不删除题目、历史或积分。迁移失败不自动回滚；仅换回旧镜像不能恢复已删除字段。完整步骤见[迁移与恢复](docs/DATABASE_AND_VERSIONING.md#升级备份与恢复)。
 
 ### 日志文件
 
@@ -195,7 +194,7 @@ tail -f /data/ocs-answer-hub/logs/app.log
 3. 在查题工作台选择本人的已有凭证。成功获得答案扣 1 分，已受理请求累计该凭证次数；个人记录和积分流水分别可查。
 4. 将生成的 JSON 粘贴到 OCS 的自定义题库配置位置；用户脚本需允许实际域名的 `@connect`。wrapper 包含本服务凭证，不包含 AI 密钥。
 5. **接入 MCP。** 在创建凭证后的侧栏复制 Codex 或 Claude Code 配置，为客户端设置 `ZHIXU_MCP_TOKEN`，即可用 `query_question` 查题。已有调用密钥也可直接使用，详见 [MCP 接入](docs/API.md#mcp)。
-6. 管理员在「题库迭代」选择课程种子生成新题；向量覆盖、自动化计划和执行记录在独立运维菜单处理。
+6. 管理员在「题库迭代」选择课程种子生成新题；自动化计划和执行记录在独立运维菜单处理。
 
 当前不支持外部题库转发。凭证限额、系统设置及 AI 字段见[配置参考](docs/CONFIGURATION.md)，开发接口见[接口索引](docs/API.md)。
 
@@ -208,7 +207,7 @@ git clone https://github.com/holic512/ocs-answer-hub.git
 cd ocs-answer-hub
 npm ci
 
-# 仅首次需要：生成 .env。确认数据库镜像支持 pgvector 后启动。
+# 仅首次需要：生成 .env。
 node scripts/setup-local.mjs
 docker compose -f compose.dev.yaml up -d --wait
 
@@ -216,7 +215,7 @@ docker compose -f compose.dev.yaml up -d --wait
 npm run dev
 ```
 
-访问 `http://127.0.0.1:5173`。`setup-local.mjs` 不覆盖已有 `.env`，只为本地数据库生成密码；管理员仍由首次页面创建。使用已有 PostgreSQL 时先准备 `vector`、`pg_trgm` 扩展，再填写 `.env` 的五项数据库字段，无需启动本地 Docker 数据库。
+访问 `http://127.0.0.1:5173`。`setup-local.mjs` 不覆盖已有 `.env`，只为本地数据库生成密码；管理员仍由首次页面创建。使用已有 PostgreSQL 时先准备 `pg_trgm` 扩展，再填写 `.env` 的五项数据库字段，无需启动本地 Docker 数据库。
 
 本地数据库默认映射到 `127.0.0.1:15432`，测试数据库由验收工具自动创建到独立临时容器。前端默认 `5173`，通过代理访问后端 `18771`；`APP_ORIGIN` 必须与浏览器地址一致。停止本地数据库并保留数据：
 
@@ -283,7 +282,6 @@ AI 接口支持 HTTP / HTTPS、自定义端口、公网、局域网、容器主�
 | --- | --- |
 | [配置参考](docs/CONFIGURATION.md) | 运行配置、系统设置、积分／凭证及 AI 表单 |
 | [接口索引](docs/API.md) | 认证、工作区、OCS / MCP 接入、管理与运维接口 |
-| [升级与向量运维](docs/MULTIUSER_UPGRADE.md) | 模型安装、自动计划、RAG 与课程种子生成 |
 | [部署与恢复](deploy/OPERATIONS.md) | Compose、预置配置、发布规则及旧部署迁移 |
 | [Python 运维](deploy/README.md) | 安装、启停、更新、日志及离线参数 |
 | [本地开发](docs/LOCAL_DEVELOPMENT.md) | 开发环境、测试隔离及目录说明 |
@@ -293,8 +291,8 @@ AI 接口支持 HTTP / HTTPS、自定义端口、公网、局域网、容器主�
 
 应用版本取自 `package.json`；每次提交递增补丁号，超过 20 时次版本号加一。仓库当前未提供 LICENSE 文件，使用和分发前请与维护者确认授权。
 
-## 工作区与向量升级
+## 旧库升级
 
 本轮增量迁移保留账号、凭证、题目答案及历史记录，移除旧外部题库配置和题目来源／核验／冲突字段；用户级额度改为凭证额度，旧用户一次获赠 20 分。新版本不兼容旧实例混跑。
 
-向量模型固定为本地 BGE-small-zh-v1.5 signed INT8（512 维），不使用远程 Embedding。迁移令旧索引失效，默认每 5 分钟自动回填，也可手动唤醒；相关课程完整覆盖前 RAG 和生成有明确限制。请先阅读[数据库升级与恢复](docs/DATABASE_AND_VERSIONING.md)及[模型／任务说明](docs/MULTIUSER_UPGRADE.md)，完成停机备份与独立恢复副本验证。
+旧向量索引及维护任务将在升级时清理，课程生成和查询历史继续保留。请先阅读[数据库升级与恢复](docs/DATABASE_AND_VERSIONING.md)，完成停机备份与独立恢复副本验证。

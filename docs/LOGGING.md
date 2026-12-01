@@ -21,10 +21,11 @@ grep -F '页面显示的请求编号' /data/ocs-answer-hub/logs/app.log*
 | `application.*`、`database.*` | 启动／关闭、结构检测、迁移阶段、耗时和脱敏错误 |
 | `http.request.completed`、`http.request.failed` | 请求编号、方法、路由、账号、状态和耗时；异常代码／调用位置 |
 | `admin.action` | 成功写操作的操作者、资源和脱敏输入；该历史事件名也用于本人凭证等认证写操作 |
+| `query.reference.failed` | 题库参考查询失败及执行编号；不阻断 AI 作答 |
 | `query.ai.completed`、`query.ai.failed` | 实际 AI 查询执行编号、配置 ID、提示词版本、用量或脱敏异常 |
 | `job.failed`、`worker.failed` | 任务／调度失败及代码位置 |
 
-正式查题完整的本地命中、AI 回退、失败码与 RAG 跳过原因主要在数据库查询记录的 `attempts`，不要假定每个阶段都有独立日志事件。AI 表单测试的响应反馈提供阶段和请求编号，不写正式查询或积分记录。
+正式查题的本地命中、题库参考检索、AI 回退与失败码保存在查询记录的 `attempts`。AI 表单测试的响应反馈提供阶段和请求编号，不写正式查询或积分记录。
 
 ## 脱敏与分享
 
@@ -42,7 +43,7 @@ grep -F '页面显示的请求编号' /data/ocs-answer-hub/logs/app.log*
 
 1. 用请求编号确认鉴权、校验、积分不足（402）或限流／繁忙（429），不要只看 HTTP 是否 200。
 2. 打开记录详情，区分本地未命中、AI 不确定、网络请求失败、`output_limit` 截断、`response_mapping` JSON 失败和 `answer_mismatch` 选项不匹配。
-3. RAG 的 `index_incomplete`、`model_unavailable` 代表跳过参考，普通 AI 查询仍可继续；到向量索引页面查看覆盖及跳过原因。
+3. 「题库参考检索」会标明提供了几道参考，或为何跳过。没有参考或检索失败时，AI 仍可独立作答；SQL 错误可按查询编号 `queryId` 查看 `query.reference.failed`。
 4. 成功返回本地／AI 答案才扣 1 分；失败释放冻结，已受理的凭证次数保留。使用积分流水核对最终扣费，不从日志次数推算。
 5. 修复配置后先在 AI 表单测试，再使用本人凭证复测正式查询。真实模型、协议和结构化输出模式需在实际供应商验证。
 

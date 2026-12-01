@@ -68,7 +68,7 @@ bearer_token_env_var = "ZHIXU_MCP_TOKEN"
 
 工具名为 `query_question`。只有 `title` 必填；可选 `options`（字符串或字符串数组）、`type`（默认 `unknown`）、`course`、`images`（URL 字符串或 `{url}` 对象的数组）、`suggestion_title` 和 `suggestion_options`，与现有查题接口一致。例如：`{"title":"质数是怎样定义的？","type":"completion"}`。
 
-查题先检索本地题库，未命中时按现有设置调用 AI。工具结果包含 `code`（`1` 命中、`0` 未命中）、`question`、`answer`、`source`、`eventId`，未命中时可含 `message`；结果同时提供结构化和文本格式。与网页和 OCS 共用凭证限额、账号积分和查询记录：受理计入调用次数，获得答案扣 1 积分，未命中不扣积分。连接与列出工具不计入查题次数，不冻结或扣除积分，也不会新增查题记录。限额或积分不足会返回 MCP 工具错误（`isError: true`），而不是未命中。
+网页、OCS 和 MCP 都先检索本地题库。本地未命中且已启用 AI 时，服务先按题干关键词和文字相似度检索本地参考（最多三道），再由配置的 AI 作答。无可用参考时直接请 AI 作答。工具结果包含 `code`（`1` 命中、`0` 未命中）、`question`、`answer`、`source`、`eventId`，未命中时可含 `message`；结果同时提供结构化和文本格式。与网页和 OCS 共用凭证限额、账号积分和查询记录：受理计入调用次数，获得答案扣 1 积分，未命中不扣积分。连接与列出工具不计入查题次数，不冻结或扣除积分，也不会新增查题记录。限额或积分不足会返回 MCP 工具错误（`isError: true`），而不是未命中。
 
 公开部署请使用 HTTPS。反向代理应保留与 `APP_ORIGIN` 一致的原始 `Host`（含非默认端口），透传 `Authorization` 和 MCP 协议头（包含 `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name`）；如请求带 `Origin`，它须与 `APP_ORIGIN` 一致。对 `/api/mcp` 关闭响应缓冲以透传 SSE，并留足读取超时以等待 AI 查题。
 
@@ -112,9 +112,7 @@ bearer_token_env_var = "ZHIXU_MCP_TOKEN"
 
 | 方法与路径 | 输入／结果 |
 | --- | --- |
-| `GET /api/admin/operations/vector` | 模型 `ready,reason,extension`、`coverage:{total,indexed,pending,skipped}`、最近跳过列表 `skips` |
-| `POST /api/admin/operations/vector/run` | `{rebuild?:false}`，返回 `202` 任务；重建会让现有向量失效 |
-| `GET/POST /api/admin/operations/jobs` | 分页，筛选 `kind,status`；POST 见下方任务对象 |
+| `GET/POST /api/admin/operations/jobs` | 分页，按 `status` 筛选；POST 见下方任务对象 |
 | `GET /api/admin/operations/jobs/:id` | `{job,items,total,page,pageSize}`，`items` 是生成结果／过滤原因 |
 | `POST /api/admin/operations/jobs/:id/cancel` | 取消，已入库题目保留 |
 | `POST /api/admin/operations/jobs/:id/retry` | 仅未取消且未达重试上限的失败任务 |
@@ -122,6 +120,6 @@ bearer_token_env_var = "ZHIXU_MCP_TOKEN"
 | `PUT/DELETE /api/admin/operations/schedules/:id` | 编辑完整对象／删除计划 |
 | `POST /api/admin/operations/schedules/:id/run` | 手动唤醒该计划，使用相同参数派发任务 |
 
-回填任务为 `{kind:'backfill',rebuild:false}`。生成任务为 `{kind:'generation',provider_id,course,seed_ids,max_rounds,max_questions,batch_size}`；种子 `1～20` 个，均须属于该课程。默认 `5` 轮、`50` 题、每批 `10` 题，上限分别 `50/500/20`。
+生成任务为 `{kind:'generation',provider_id,course,seed_ids,max_rounds,max_questions,batch_size}`；种子 `1～20` 个，均须属于该课程。默认 `5` 轮、`50` 题、每批 `10` 题，上限分别 `50/500/20`。
 
-计划字段为 `{name,kind,enabled,mode,interval_minutes,time_of_day,config}`；`kind` 为 `backfill|generation`，`mode` 为 `interval|daily`，间隔 `1～10080` 分钟，每日时间为 `HH:mm`（中国标准时间）。生成 `config` 填上述生成参数，回填可填 `{rebuild:false}`；返回增加 `id,next_run_at,last_run_at` 等字段。执行与恢复限制见[运维说明](MULTIUSER_UPGRADE.md)。
+计划字段为 `{name,kind,enabled,mode,interval_minutes,time_of_day,config}`；`kind` 为 `generation`，`mode` 为 `interval|daily`，间隔 `1～10080` 分钟，每日时间为 `HH:mm`（中国标准时间）。`config` 填上述生成参数（不含 `kind`）；返回增加 `id,next_run_at,last_run_at` 等字段。执行与恢复限制见[运维说明](../deploy/OPERATIONS.md#课程生成与任务)。

@@ -4,7 +4,7 @@
  * @module services
  * @description 任务派发与自动化业务。
  * @logic 逐计划保存失败并推进时间，活动回填明确拒绝全量重建，事务隔离单次触发。
- * @dependencies OperationsRepository, UsersRepository, semantic, core
+ * @dependencies OperationsRepository, UsersRepository, operation-contracts, core
  * @index_tags operations, scheduler, service
  * @author holic512
  */
@@ -13,7 +13,6 @@ import {z} from 'zod';
 import {fail,transaction} from '../core.js';
 import {OperationsRepository} from '../repositories/operations.js';
 import {UsersRepository,type Pagination} from '../repositories/users.js';
-import type {SemanticService} from '../semantic.js';
 import {jobSchema,type JobInput,type JobFilters,type Schedule,type ScheduleInput} from './operation-contracts.js';
 export function nextRun(schedule:Pick<Schedule,'mode'|'interval_minutes'|'time_of_day'>,now=new Date()){
  if(schedule.mode==='interval')return new Date(now.getTime()+schedule.interval_minutes*60000);
@@ -40,9 +39,8 @@ export async function dispatchDueSchedules(pool:pg.Pool){
  });
 }
 export class OperationsService {
- constructor(private pool:pg.Pool,private semantic:SemanticService){}
- async vector(){return {...await this.semantic.health(),skips:await new OperationsRepository(this.pool).skips()};}
- async createJob(input:JobInput,userId:number){if(input.kind==='generation'&&!(await this.semantic.health()).ready)throw fail('本地向量模型未就绪，请先查看向量索引',503);return dispatchJob(this.pool,input,userId);}
+ constructor(private pool:pg.Pool){}
+ createJob(input:JobInput,userId:number){return dispatchJob(this.pool,input,userId);}
  jobs(p:JobFilters){return new OperationsRepository(this.pool).jobs(p);}
  async job(id:string,p:Pagination){const repo=new OperationsRepository(this.pool),job=await repo.job(id);if(!job)throw fail('任务不存在',404);return {job,...await repo.previews(id,p)};}
  async cancel(id:string){if(!await new OperationsRepository(this.pool).cancel(id))throw fail('任务不存在或已结束',409);}
@@ -54,9 +52,8 @@ export class OperationsService {
 }
 async function enqueue(repo:OperationsRepository,input:JobInput,userId:number,scheduleId?:string){
  await repo.lockDispatch();
- const active=await repo.active(input,scheduleId);
- if(active){if(input.kind==='backfill'&&input.rebuild)throw fail('已有向量任务正在执行，请等待结束后重试全量重建',409);return {...active,merged:true};}
- if(input.kind==='backfill'){if(input.rebuild)await repo.resetIndex();return repo.create(input,userId,scheduleId);}
+ const active=scheduleId?await repo.active(scheduleId):null;
+ if(active)return {...active,merged:true};
  if(!await repo.aiEnabled(input.provider_id))throw fail('请选择已启用的 AI 配置');
  const seeds=await repo.seeds(input);
  if(seeds.length!==new Set(input.seed_ids).size)throw fail('种子题不存在、已删除或不属于所选课程');

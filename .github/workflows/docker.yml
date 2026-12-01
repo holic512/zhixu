@@ -25,17 +25,10 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-        env:
-          # 本地向量模型只使用 CPU，避免下载额外的 CUDA 运行库。
-          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
       - name: Python 运维脚本测试
         run: python3 -B -m unittest discover -s tests -p test_deploy.py
       - run: npm run typecheck
-      - name: 安装固定本地 INT8 模型（不调用远程推理）
-        run: node scripts/install-embedding.mjs /tmp/zhixu-bge-small-zh-v1.5
       - run: npm test
-        env:
-          LOCAL_EMBEDDING_PATH: /tmp/zhixu-bge-small-zh-v1.5
       - run: npm run build
       - name: 核对发布 Tag 与应用版本
         if: startsWith(github.ref, 'refs/tags/')

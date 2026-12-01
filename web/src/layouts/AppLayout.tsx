@@ -10,11 +10,11 @@
  */
 import {useEffect,useRef,useState} from 'react';
 import {Link,NavLink,Outlet,useLocation} from 'react-router';
-import {Search,History,KeyRound,Coins,Settings,LayoutDashboard,BookOpen,Users,BrainCircuit,Sparkles,Database,CalendarClock,Activity,SlidersHorizontal,Moon,Sun,LogOut,type LucideIcon} from 'lucide-react';
+import {Search,History,KeyRound,Coins,Settings,LayoutDashboard,BookOpen,Users,BrainCircuit,Sparkles,CalendarClock,Activity,SlidersHorizontal,Moon,Sun,LogOut,type LucideIcon} from 'lucide-react';
 import {Button} from '../components/ui/button';
 import {useApp} from '../context/app';
 type Navigation={title:string;admin?:boolean;links:[string,string,LucideIcon][]};
-const groups:Navigation[]=[{title:'工作台',links:[['query','查题工作台',Search],['history','我的查询',History],['tokens','调用凭证',KeyRound],['credits','积分账本',Coins],['settings','账号安全',Settings]]},{title:'管理',admin:true,links:[['overview','系统概览',LayoutDashboard],['users','用户管理',Users],['questions','本地题库',BookOpen],['providers','AI 配置',BrainCircuit],['iteration','题库迭代',Sparkles],['admin-history','全部查询',History],['system-settings','系统设置',SlidersHorizontal]]},{title:'运维',admin:true,links:[['vector','向量索引',Database],['schedules','自动化任务',CalendarClock],['executions','执行记录',Activity]]}];
+const groups:Navigation[]=[{title:'工作台',links:[['query','查题工作台',Search],['history','我的查询',History],['tokens','调用凭证',KeyRound],['credits','积分账本',Coins],['settings','账号安全',Settings]]},{title:'管理',admin:true,links:[['overview','系统概览',LayoutDashboard],['users','用户管理',Users],['questions','本地题库',BookOpen],['providers','AI 配置',BrainCircuit],['iteration','题库迭代',Sparkles],['admin-history','全部查询',History],['system-settings','系统设置',SlidersHorizontal]]},{title:'运维',admin:true,links:[['schedules','自动化任务',CalendarClock],['executions','执行记录',Activity]]}];
 export default function AppLayout(){
  const [theme,setTheme]=useState(()=>localStorage.getItem('theme')??'light');
  useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('theme',theme);},[theme]);

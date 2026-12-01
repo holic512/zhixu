@@ -2,15 +2,15 @@
  * @file engine.ts
  * @project ocs-answer-hub
  * @module 查询编排
- * @description 本地优先、AI 降级、单次 RAG 与独立调用结算。
+ * @description 本地优先、题库参考与 AI 回退、独立调用结算。
  * @logic 同题共享查询工作，受理记录分别结算，持久化失败释放积分。
- * @dependencies pg, semantic, providers, questions, accounts, concurrency
+ * @dependencies pg, question-references, providers, questions, accounts, concurrency
  * @index_tags query, billing, fallback
  * @author holic512
  */
 import type pg from 'pg';
 import {randomUUID} from 'node:crypto';
-import {SemanticService,type RagDecision} from './semantic.js';
+import {findQuestionReferences,type QuestionReference} from './question-references.js';
 import {prepare,fuzzySafe,canonicalAnswer,type QuestionInput,type Prepared} from './search.js';
 import {decrypt,safeRequest} from './security.js';
 import {queryProvider,type Transport,type Provider,type ProviderDiagnostic} from './providers.js';
@@ -27,7 +27,7 @@ export type QueryResult={code:number;question:string;answer:string|null;source:s
 export class Engine{
  private inflight=new Map<string,{id:string;promise:Promise<QueryResult>}>();
  private providerQueues=new Map<string,ConcurrencyPool>();
- constructor(public pool:pg.Pool,public key:string,public transport?:Transport,public semantic?:SemanticService){}
+ constructor(public pool:pg.Pool,public key:string,public transport?:Transport){}
  async local(q:Prepared){
   let row=(await this.pool.query<QuestionRow>('SELECT * FROM questions WHERE fingerprint=$1 AND NOT deleted',[q.key])).rows[0],match='exact';
   if(!row){const rows=(await this.pool.query<QuestionRow>('SELECT * FROM questions WHERE type=$1 AND course=$2 AND NOT deleted AND abs(length(normal_title)-length($3))<=3 AND normal_title LIKE $4 ORDER BY hit_count DESC,id LIMIT 101',[q.type,q.course??'',q.normalTitle,`%${q.normalTitle.slice(0,3).replace(/[\\%_]/g,'')}%`])).rows;if(rows.length>100)return null;const valid=rows.filter(r=>fuzzySafe(q,prepare(r)));if(valid.length===1){row=valid[0];match='fuzzy';}}
@@ -38,7 +38,17 @@ export class Engine{
  async execute(q:Prepared,queryId:string):Promise<QueryResult>{
   const attempts:Attempt[]=[],start=Date.now(),local=await this.local(q);attempts.push({source:'本地题库',kind:'local',status:local?'hit':'miss',durationMs:Date.now()-start});if(local)return {...local,attempts};
   const providers=(await this.pool.query("SELECT * FROM providers WHERE enabled AND kind='ai' ORDER BY priority,created_at")).rows,deadline=Date.now()+55000;
-  let rag:Promise<RagDecision>|undefined;
+  let references:QuestionReference[]=[];
+  if(providers.length){
+   const started=Date.now(),source='题库参考检索',kind='reference';
+   try{
+    references=await findQuestionReferences(this.pool,q);
+    attempts.push({source,kind,status:references.length?'hit':'miss',message:references.length?`已提供 ${references.length} 道参考题`:'没有可用参考，AI 独立作答',durationMs:Date.now()-started});
+   }catch(error){
+    attempts.push({source,kind,status:'skipped',message:'参考检索失败，AI 独立作答',durationMs:Date.now()-started});
+    logEvent('query.reference.failed',{queryId,error:logError(error)},'warn');
+   }
+  }
   for(const row of providers){
    if(deadline-Date.now()<100){attempts.push({source:row.name,kind:'ai',status:'error',stage:'queue',code:'total_timeout',durationMs:0});break;}
    const queue=this.providerQueues.get(row.id)??new ConcurrencyPool(4);this.providerQueues.set(row.id,queue);const started=Date.now(),release=await queue.acquire(deadline);
@@ -46,10 +56,8 @@ export class Engine{
    const identity={source:row.name,providerId:row.id,kind:'ai',promptVersion:PROMPT_VERSION};
    try{
     const p:Provider={...row,config:decrypt(row.config_cipher,this.key)};
-    if(!rag&&this.semantic)rag=this.semantic.rag(q);
-    const reference=await rag;if(reference)attempts.push({source:'RAG',kind:'rag',status:reference.enabled?'enabled':'filtered',reason:reference.reason,durationMs:Date.now()-started});
     const diagnostics:ProviderDiagnostic[]=[];
-    const result=await queryProvider(p,q,Math.max(1,Math.min(p.timeout_ms,deadline-Date.now())),this.transport??safeRequest,e=>diagnostics.push(e),reference);
+    const result=await queryProvider(p,q,Math.max(1,Math.min(p.timeout_ms,deadline-Date.now())),this.transport??safeRequest,e=>diagnostics.push(e),references);
     if(!result){const failure=answerFailure(diagnostics,p.config);attempts.push({...identity,...failure,status:failure.code==='no_answer'?'miss':'error',durationMs:Date.now()-started});continue;}
     const stored=await storeQuestion(this.pool,q,result.answer);
     if(stored.deleted){attempts.push({...identity,status:'miss',code:'deleted_question',message:'题目已被管理员删除',durationMs:Date.now()-started});continue;}

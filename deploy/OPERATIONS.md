@@ -209,4 +209,14 @@ node scripts/deployment-acceptance.mjs
 
 新增 `deploy/deploy.py`，提供 install、start、restart、update、stop、status、logs、check，复用本文部署目录。使用 Python 3.8+ 标准库，无需 pip 依赖。原 Shell 脚本继续兼容；命令和参数见 `deploy/README.md`。镜像内同时保存 `/app/defaults/deploy.py`，供服务器取出使用。
 
-多用户/pgvector 版本升级前须准备 PostgreSQL vector、pg_trgm 扩展及本地 INT8 模型，参见 [兼容升级说明](../docs/MULTIUSER_UPGRADE.md)。模型可放在 storage/models，并在 config.env 设置 LOCAL_EMBEDDING_PATH；运行镜像已切换 glibc，建议 2 CPU/2GiB。
+数据库需要 PostgreSQL 17 和 `pg_trgm`。已有向量功能的旧库用新应用启动完成迁移，见[数据库升级说明](../docs/DATABASE_AND_VERSIONING.md#已安装向量功能的旧库)。
+
+## AI 查题与题库参考
+
+本地精确／安全模糊匹配均未命中时，系统对当前题干分词，并结合 `pg_trgm` 题干相似度查询当下的本地题库。同课程优先，有课程时不会送出其他课程的题；已删除、依赖图片或答案无效的题不作为参考。最多把三道参考题与当前问题一并发给已配置的 AI，参考不直接作为答案。题库修改即时生效，不需要额外后台任务。
+
+## 课程生成与任务
+
+在「管理 → 题库迭代」选择课程、启用的 AI 配置和 1～20 道种子题。生成会保存种子快照，按题型和答案结构校验，并按题目指纹和题干文本去重；通过检查的新题才入库，已有答案不被覆盖。生成的答案仍可在题库复核和编辑。
+
+自动化计划支持固定间隔（1～10080 分钟）或每天指定时刻（中国标准时间）。恢复运行后，到期计划派发一次；关闭计划不会取消已经派发的任务。「执行记录」可查看、取消或重试任务；取消前已入库的题目保留。生成和 AI 配置测试会实际调用供应商，可能产生上游费用。

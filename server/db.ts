@@ -3,7 +3,7 @@
  * @project ocs-answer-hub
  * @module 数据库
  * @description 共用 PostgreSQL 连接池与 Prisma ORM，启动前执行版本迁移。
- * @logic 识别旧版基线并执行待应用迁移，记录迁移阶段和错误位置，保留专用查询能力。
+ * @logic 识别旧版基线、接续已执行的替代迁移，再应用待执行 SQL。
  * @dependencies pg, @prisma/client, @prisma/adapter-pg, prisma
  * @index_tags database, orm, migration
  * @author holic512
@@ -23,6 +23,11 @@ const parent=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const root=existsSync(path.join(parent,'prisma'))?parent:path.dirname(parent);
 const cli=createRequire(import.meta.url).resolve('prisma/build/index.js');
 const baseline='20261030000000_initial';
+// 已发布 SQL 原样归档；对应业务 DDL 已完成的库不重复建表或赠送积分。
+const replacedMigrations=[
+ ['20261101001000_semantic_jobs','20261101001001_generation_jobs'],
+ ['20261109010000_workspace_refactor','20261109010001_workspace_refactor']
+];
 export function createPool(url:string){return new pg.Pool({connectionString:url,max:12,connectionTimeoutMillis:5000,idleTimeoutMillis:15000,statement_timeout:8000});}
 export function createOrm(pool:pg.Pool){return new PrismaClient({adapter:new PrismaPg(pool,{disposeExternalPool:false})});}
 export async function migrate(pool:pg.Pool){
@@ -40,6 +45,13 @@ export async function migrate(pool:pg.Pool){
    const changes=diff.replace(/--[^\n]*/g,'').replace(/CREATE INDEX "question_trgm_idx" ON (?:"public"\.)?"questions" USING GIN \("normal_title" gin_trgm_ops\);/g,'').trim();
    if(changes)throw new Error('旧数据库结构与 1.0.0 基线不一致，请核对后再迁移；未修改现有表');
    await runPrisma(pool,['migrate','resolve','--applied',baseline]);
+  }
+  if(state.prisma){
+   const {rows}=await connection.query<{migration_name:string}>('SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL');
+   const applied=new Set(rows.map(row=>row.migration_name));
+   for(const [legacy,replacement] of replacedMigrations){
+    if(applied.has(legacy)&&!applied.has(replacement))await runPrisma(pool,['migrate','resolve','--applied',replacement]);
+   }
   }
   await runPrisma(pool,['migrate','deploy']);
   const applied=await connection.query('SELECT migration_name,finished_at FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 5');

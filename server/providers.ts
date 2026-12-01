@@ -9,11 +9,11 @@
  * @author holic512
  */
 import {z} from 'zod';
-import type {RagDecision} from './semantic.js';
+import type {QuestionReference} from './question-references.js';
 import {safeRequest,validateUrl} from './security.js';
 import {extractAiOutput} from './ai-output.js';
 import {canonicalAnswer,type Prepared} from './search.js';
-import {AI_SYSTEM,ANSWER_SCHEMA,answerPrompt} from './ai/prompts.js';
+import {AI_SYSTEM,ANSWER_SYSTEM,ANSWER_SCHEMA,answerPrompt} from './ai/prompts.js';
 export type AiConfig={baseUrl:string;apiKey:string;model:string;apiFormat?:'auto'|'chat'|'responses';maxTokens?:number;jsonMode?:boolean;outputMode?:'prompt'|'json_object'|'json_schema';vision?:boolean;enableThinking?:boolean};
 export type Provider={id:string;name:string;kind:'ai';enabled:boolean;priority?:number;timeout_ms:number;config:AiConfig};
 export type ProviderResult={answer:string;question:string;usage?:Record<string,number>;ai:boolean};
@@ -23,12 +23,12 @@ export type Diagnose=(event:ProviderDiagnostic)=>void;
 export const aiConfigSchema=z.object({baseUrl:z.string().min(1).max(2000),apiKey:z.string().min(1).max(2000),model:z.string().trim().min(1).max(200),maxTokens:z.number().int().min(64).max(16384).default(1500),apiFormat:z.enum(['auto','chat','responses']).default('auto'),outputMode:z.enum(['prompt','json_object','json_schema']).optional(),jsonMode:z.boolean().optional(),vision:z.boolean().default(false),enableThinking:z.boolean().optional()});
 export function validateProvider(kind:string,config:unknown){if(kind!=='ai')throw new Error('仅支持 AI 配置');const parsed=aiConfigSchema.parse(config);validateUrl(parsed.baseUrl);}
 const answerEnvelope=z.object({answer:z.union([z.string(),z.array(z.string()),z.null()])}).strict();
-export async function queryProvider(p:Provider,q:Prepared,timeout:number,transport:Transport=safeRequest,diagnose?:Diagnose,rag?:RagDecision):Promise<ProviderResult|null>{
- const deadline=Date.now()+timeout,prompt=answerPrompt(q,rag?.enabled?rag.context:undefined);
+export async function queryProvider(p:Provider,q:Prepared,timeout:number,transport:Transport=safeRequest,diagnose?:Diagnose,references?:readonly QuestionReference[]):Promise<ProviderResult|null>{
+ const deadline=Date.now()+timeout,prompt=answerPrompt(q,references);
  let repair='';
  for(let attempt=0;attempt<2;attempt++){
   const remaining=deadline-Date.now();if(remaining<1)return null;
-  const output=await requestAi(p,prompt+repair,remaining,transport,q.images,AI_SYSTEM,diagnose,ANSWER_SCHEMA);if(!output)return null;
+  const output=await requestAi(p,prompt,remaining,transport,q.images,ANSWER_SYSTEM+repair,diagnose,ANSWER_SCHEMA);if(!output)return null;
   let raw:unknown;
   try{raw=answerEnvelope.parse(JSON.parse(output.text.trim().replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,''))).answer;}
   catch{if(!attempt&&deadline-Date.now()>100){repair='\n上次输出格式不符合约定。请重新求解，仅输出包含 answer 的 JSON 对象。';continue;}diagnose?.({stage:'mapping',status:'failed',code:'response_mapping',message:'模型输出不符合答案 JSON 契约'});return null;}

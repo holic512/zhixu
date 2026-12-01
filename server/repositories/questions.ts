@@ -11,7 +11,7 @@
 import type pg from 'pg';
 import type {Prepared} from '../search.js';
 import type {Pagination} from './users.js';
-export type QuestionRow={id:string;fingerprint:string;title:string;normal_title:string;type:string;options:string[];images:(string|{url:string})[];course:string;answer:string;deleted:boolean;content_version:number;generation_task_id?:string|null};
+export type QuestionRow={id:string;fingerprint:string;title:string;normal_title:string;type:string;options:string[];images:(string|{url:string})[];course:string;answer:string;deleted:boolean;generation_task_id?:string|null};
 export type QuestionFilters=Pagination&{q:string;course:string;type:string};
 export type QuestionVersion={id:string;answer:string;operation:string;snapshot:Record<string,unknown>|null;created_at:Date};
 export type ExportQuestion=Pick<QuestionRow,'title'|'type'|'options'|'images'|'course'|'answer'>;
@@ -37,7 +37,7 @@ export class QuestionsRepository {
  }
  async remove(id:string){
   await this.db.query('SELECT pg_advisory_xact_lock_shared(764003)');
-  const row=(await this.db.query<{answer:string}>('UPDATE questions SET deleted=true WHERE id=$1 AND NOT deleted RETURNING answer',[id])).rows[0];
+  const row=(await this.db.query<{answer:string}>('UPDATE questions SET deleted=true,updated_at=now() WHERE id=$1 AND NOT deleted RETURNING answer',[id])).rows[0];
   if(!row)return false;
   await this.db.query("INSERT INTO answer_versions(question_id,answer,operation) VALUES($1,$2,'删除题目')",[id,row.answer]);return true;
  }

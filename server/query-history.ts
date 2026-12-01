@@ -42,7 +42,7 @@ export function registerQueryHistory(app:FastifyInstance,pool:pg.Pool){
     pool.query(listSql,[...base.values,(p.page-1)*pageSize]),
     pool.query(`SELECT count(${grouped?`DISTINCT ${groupKey}`:'*'})::int AS total FROM query_events e WHERE ${clause}`,base.values),
     pool.query(`SELECT count(*)::int AS requests,count(*) FILTER(WHERE e.status='hit')::int AS hits,count(*) FILTER(WHERE ${failedStatus})::int AS failed,count(*) FILTER(WHERE e.status='pending')::int AS pending FROM query_events e WHERE ${baseClause}`,baseValues),
-    pool.query(`SELECT DISTINCT name FROM (SELECT e.source AS name FROM query_events e WHERE ${baseClause} UNION ALL SELECT a->>'source' AS name FROM query_events e CROSS JOIN LATERAL jsonb_array_elements(e.attempts) a WHERE ${baseClause}) s WHERE name IS NOT NULL AND name<>'' AND name<>'RAG' ORDER BY name`,baseValues)
+    pool.query(`SELECT DISTINCT name FROM (SELECT e.source AS name FROM query_events e WHERE ${baseClause} UNION ALL SELECT a->>'source' AS name FROM query_events e CROSS JOIN LATERAL jsonb_array_elements(e.attempts) a WHERE (${baseClause}) AND coalesce(a->>'kind','') NOT IN ('rag','reference')) s WHERE name IS NOT NULL AND name<>'' ORDER BY name`,baseValues)
    ]);
    return {items:grouped?list.rows:list.rows.map(eventView),total:total.rows[0].total,page:p.page,pageSize,summary:summary.rows[0],sources:sources.rows.map(row=>row.name)};
   });
